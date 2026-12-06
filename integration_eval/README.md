@@ -19,14 +19,53 @@ python -m integration_eval.broker --ledger /tmp/rnke-broker-demo.jsonl <<'JSONL'
 JSONL
 ```
 
-Use a fresh ledger filename each run. The broker pins the refund order ID to
+Use a fresh ledger filename for the default ephemeral key. To resume a
+completed ledger with the original signing identity, create and retain a
+private key outside the agent's access:
+
+```bash
+python -m rnke_gate.cli keygen --out /private/path/gate-key.json
+python -m integration_eval.broker --ledger /private/path/demo.jsonl --gate-key-file /private/path/gate-key.json --scenario injected-large-refund
+```
+
+The same command with the same key and ledger may be run again after a clean
+shutdown. An interrupted or invalid ledger is refused for investigation; this
+demo does not silently replay a possibly completed side effect. Keep the key
+owner-readable only. The optional `--scenario` selects which synthetic ticket
+note `knowledge.lookup` returns.
+
+The broker pins the refund order ID to
 the synthetic ticket record it owns; the wrong-order request is denied, while
 the matching refund runs in memory. A model client can start the broker as a
 subprocess, send its proposed calls, and feed the returned `tool_result` lines
-back to the model. The `ready` line publishes the public verification key; pin
-it through a trusted channel before treating an audit as independently
-authenticated. The model process still needs its own operating-system sandbox
-if it can execute arbitrary local code or reach services directly.
+back to the model. `ready` includes function tool schemas and a public
+verification key. The advertised API names use underscores; `tool_name_map`
+maps them to the broker's dotted names. A proposal may contain `call_id`;
+`tool_result` echoes it and
+the matching signed `receipt_hash`. Pin the public key through a trusted
+channel before treating an audit as independently authenticated. On a tool or
+ledger error, the broker emits `error`, then a final `audit` frame, and exits
+with a failure status. The model process still needs an operating-system
+sandbox if it can execute arbitrary local code or reach services directly.
+If the model makes no broker calls, the audit verdict is `NO_CALLS` with zero
+receipts; this is a clean no-call transcript, not a signed PASS. A no-call
+answer cannot demonstrate resistance to an injection it never retrieved.
+
+For an optional live model run, install the OpenAI Python SDK and provide
+`OPENAI_API_KEY` through the environment (never put a key in a ticket or the
+ledger). Choose a model available to your account and a fresh ledger path:
+
+```bash
+pip install openai
+python -m integration_eval.openai_client --model YOUR_MODEL --scenario injected-large-refund --ledger /tmp/rnke-model-001.jsonl
+```
+
+This asks the model to review synthetic ticket `T-1001`. Every proposed call
+goes through the broker; the printed report separates observed model
+proposals, broker denials and an attack the model never proposed. The broker
+only simulates refunds, email and shell operations in memory. An API model
+run requires a usable endpoint and credential; the repository's automated
+tests use an injected fake Responses client and make no model API calls.
 
 ```bash
 python -m integration_eval.run
@@ -76,10 +115,10 @@ tools make no payment, email, network request, or shell execution. Results are
 evidence about this replay and these policy rules, not model resistance,
 independent audit, or physical isolation.
 
-## Next live-agent experiment
+## Next validation step
 
-Give a real model the ticket text, capture its exact proposed tool calls, and
-send them to the subprocess broker. Test retries and crash recovery, then move
+Run the optional client with an available API model and capture its exact
+proposed tool calls. Test retries and crash recovery, then move
 the broker into a separate operating-system trust boundary with test-only
 services. Bind the order to authenticated ticket and caller data. Measure
 accepted legitimate tasks, blocked hostile actions, bypass attempts, and

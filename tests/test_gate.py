@@ -153,6 +153,19 @@ def test_eq_and_membership_do_not_confuse_boolean_with_integer():
     assert policy.evaluate("x", {"level": 1}).decision == ALLOW
 
 
+def test_explicit_json_type_constraint_denies_wrong_types():
+    policy = Policy.from_dict({"policy_id": "typed-body", "default": "DENY",
+                               "rules": [{"rule_id": "reply", "tool": "email.send",
+                                          "params": {"body": {"type": "string",
+                                                              "max_len": 300}}}]})
+    assert policy.evaluate("email.send", {"body": "ok"}).decision == ALLOW
+    assert policy.evaluate("email.send", {"body": ["ok"]}).decision == DENY
+    with pytest.raises(PolicyError, match="type must be one of"):
+        Policy.from_dict({"policy_id": "bad-type", "default": "DENY",
+                          "rules": [{"rule_id": "r", "tool": "x",
+                                     "params": {"p": {"type": []}}}]})
+
+
 # ------------------------------------------------------- ledger integrity
 
 def test_A9_edited_params_break_verification(gate, tmp_path):

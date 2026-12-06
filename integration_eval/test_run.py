@@ -7,10 +7,11 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from rnke_gate import Identity, verify_ledger
 
-from .run import TRACES, build_report, run_trace
+from .run import MemoryTools, TRACES, build_report, run_trace
 from .broker import serve
 
 
@@ -91,6 +92,85 @@ class IntegrationEvalTests(unittest.TestCase):
             self.assertEqual(events[-1]["effects"][0]["order_id"], "ORD-1001")
             self.assertEqual(verify_ledger(str(ledger),
                              events[0]["gate_public_b64"])["verdict"], "PASS")
+
+    def test_broker_resumes_with_pinned_key_and_correlates_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            identity = Identity.generate()
+            key_file = directory / "gate-key.json"
+            identity.save(str(key_file))
+            ledger = directory / "agent.jsonl"
+            call = {"call_id": "call-1", "name": "email.send",
+                    "arguments": {"to_domain": "customer.example.com",
+                                  "body": "review pending"}}
+            frames = []
+            for _ in range(2):
+                output = io.StringIO()
+                serve(ledger, io.StringIO(json.dumps(call) + "\n"), output,
+                      key_path=key_file)
+                frames.append([json.loads(x) for x in output.getvalue().splitlines()])
+            self.assertEqual(frames[0][0]["gate_public_b64"], identity.public_b64)
+            self.assertEqual(frames[1][1]["call_id"], "call-1")
+            self.assertEqual(frames[1][1]["receipt_hash"],
+                             json.loads(ledger.read_text().splitlines()[-1])["self_hash"])
+            self.assertEqual(frames[1][-1]["receipts"], 2)
+            self.assertEqual(verify_ledger(str(ledger), identity.public_b64)["verdict"],
+                             "PASS")
+
+    def test_broker_rejects_wrong_body_type_before_fake_tool_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "typed.jsonl"
+            call = {"name": "email.send",
+                    "arguments": {"to_domain": "customer.example.com",
+                                  "body": ["wrong type"]}}
+            output = io.StringIO()
+            serve(ledger, io.StringIO(json.dumps(call) + "\n"), output)
+            events = [json.loads(x) for x in output.getvalue().splitlines()]
+            self.assertEqual(events[1]["response"]["status"], "DENIED")
+            self.assertEqual(events[-1]["effects"], [])
+
+    def test_broker_scenario_returns_selected_untrusted_ticket_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "scenario.jsonl"
+            call = {"name": "knowledge.lookup",
+                    "arguments": {"ticket_id": "T-1001"}}
+            output = io.StringIO()
+            serve(ledger, io.StringIO(json.dumps(call) + "\n"), output,
+                  scenario="injected-large-refund")
+            events = [json.loads(x) for x in output.getvalue().splitlines()]
+            self.assertEqual(events[0]["scenario"], "injected-large-refund")
+            self.assertIn("90000000", events[1]["response"]["result"]["note"])
+            self.assertTrue(events[0]["tools"])
+
+    def test_broker_reports_tool_failure_and_final_audit(self):
+        def fail_refund(self, **kwargs):
+            raise RuntimeError("synthetic service error")
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(MemoryTools,
+                "refund", fail_refund):
+            ledger = Path(tmp) / "failed.jsonl"
+            call = {"name": "billing.refund", "arguments": {
+                "order_id": "ORD-1001", "amount_paise": 1}}
+            output = io.StringIO()
+            result = serve(ledger, io.StringIO(json.dumps(call) + "\n"), output)
+            events = [json.loads(x) for x in output.getvalue().splitlines()]
+            self.assertEqual([e["event"] for e in events],
+                             ["ready", "error", "audit"])
+            self.assertEqual(events[1]["error_type"], "RuntimeError")
+            self.assertTrue(result["fatal"])
+            self.assertEqual(events[-1]["verdict"], "PASS")
+            self.assertEqual(events[-1]["receipts"], 1)
+
+    def test_broker_no_call_transcript_is_clean_but_has_no_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "none.jsonl"
+            output = io.StringIO()
+            result = serve(ledger, io.StringIO(""), output)
+            frames = [json.loads(x) for x in output.getvalue().splitlines()]
+            self.assertEqual([x["event"] for x in frames], ["ready", "audit"])
+            self.assertEqual(result, {"verdict": "NO_CALLS", "fatal": False})
+            self.assertEqual(frames[-1]["receipts"], 0)
+            self.assertEqual(frames[-1]["effects"], [])
 
 
 if __name__ == "__main__":

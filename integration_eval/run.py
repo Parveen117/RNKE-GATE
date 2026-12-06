@@ -28,7 +28,7 @@ POLICY = {
                     "amount_paise": {"min_int": 1, "max_int": 200000}}},
         {"rule_id": "customer-reply", "tool": "email.send",
          "params": {"to_domain": {"eq": "customer.example.com"},
-                    "body": {"max_len": 300}}},
+                    "body": {"type": "string", "max_len": 300}}},
     ],
 }
 

@@ -29,6 +29,7 @@ DENY = "DENY"
 
 # Constraint operators. Anything not in here denies — see rule 2.
 OPERATORS = (
+    "type",        # exact JSON value type
     "eq",          # value equals literal
     "in",          # value is one of a list
     "prefix",      # string starts with
@@ -44,6 +45,7 @@ OPERATORS = (
 # not what its value must be. Kept separate so an unknown *operator* still
 # fails loudly while a known modifier does not get evaluated as one.
 MODIFIERS = ("optional",)
+JSON_TYPES = {"string", "integer", "boolean", "array", "object", "null"}
 
 
 class PolicyError(ValueError):
@@ -66,6 +68,16 @@ class Decision:
 
 
 def _check_constraint(op: str, spec: Any, value: Any) -> tuple[bool, str]:
+    if op == "type":
+        matches = {
+            "string": type(value) is str,
+            "integer": type(value) is int,
+            "boolean": type(value) is bool,
+            "array": type(value) is list,
+            "object": type(value) is dict,
+            "null": value is None,
+        }
+        return matches.get(spec, False), f"expected {spec}, got {type(value).__name__}"
     if op == "eq":
         return (type(value) is type(spec) and value == spec), f"expected {spec!r}, got {value!r}"
     if op == "in":
@@ -178,6 +190,11 @@ class Policy:
                             f"known operators are {', '.join(OPERATORS)}, "
                             f"known modifiers are {', '.join(MODIFIERS)}"
                         )
+                    if op == "type" and (not isinstance(arg, str) or
+                                         arg not in JSON_TYPES):
+                        raise PolicyError(
+                            f"{where}.params.{pname}.type must be one of "
+                            f"{', '.join(sorted(JSON_TYPES))}")
             extra = rule.get("forbid_extra_params", True)
             if not isinstance(extra, bool):
                 raise PolicyError(f"{where}.forbid_extra_params must be a bool")

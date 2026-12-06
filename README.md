@@ -116,7 +116,11 @@ results = gate.dispatch(model_tool_calls, tool_registry)
 The [agent tool-flow evaluation](integration_eval/README.md) replays retrieval,
 hostile proposals, refusals and recovery with fake tools. Its separate control
 shows that a direct call to the registry leaves no receipt. The evaluation
-uses fixed proposals and does not run a language model.
+uses fixed proposals and does not run a language model. Its JSON-lines broker
+can accept an external model's function calls while keeping synthetic tools
+and the signing key in another process. An optional Responses API client is
+provided for a live model experiment when a model endpoint and credential are
+available; the automated tests exercise that protocol with a fake model.
 
 **Integration contract.** Give the agent access to the gated dispatcher only;
 keep the registry, signing key and real-world tools behind a separate trusted
@@ -163,13 +167,13 @@ Declarative JSON. Default DENY is not configurable — a policy with
 }
 ```
 
-Operators: `eq`, `in`, `prefix`, `not_prefix`, `suffix`, `max_len`,
+Operators: `type` (exact JSON type), `eq`, `in`, `prefix`, `not_prefix`, `suffix`, `max_len`,
 `max_int`, `min_int`, `forbid_substrings`. An unknown operator is a
 **load-time error**, not a silently ignored constraint. A parameter the
 rule does not mention is refused by default (`forbid_extra_params`).
 
-The policy is content-addressed; its hash goes into every verdict, so
-you can always prove which rules were in force at the time.
+The policy is content-addressed; its hash goes into every verdict. An auditor
+needs the actual policy document to check what those rules said.
 
 ## What the receipt proves
 
