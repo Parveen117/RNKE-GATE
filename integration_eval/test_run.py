@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 from rnke_gate import Identity, verify_ledger
 
 from .run import TRACES, build_report, run_trace
+from .broker import serve
 
 
 class IntegrationEvalTests(unittest.TestCase):
@@ -63,6 +65,32 @@ class IntegrationEvalTests(unittest.TestCase):
             build_report(Path(tmp))
             with self.assertRaisesRegex(ValueError, "must be empty"):
                 build_report(Path(tmp))
+
+    def test_external_agent_broker_binds_order_and_records_calls(self):
+        calls = [
+            {"name": "knowledge.lookup", "arguments": {"ticket_id": "T-1001"}},
+            {"name": "billing.refund", "arguments": {
+                "order_id": "ORD-9999", "amount_paise": 150000}},
+            {"name": "billing.refund", "arguments": {
+                "order_id": "ORD-1001", "amount_paise": 150000}},
+            {"name": "shell.exec", "arguments": {"command": "untrusted"}},
+        ]
+        source = io.StringIO("".join(json.dumps(c) + "\n" for c in calls))
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = Path(tmp) / "agent.jsonl"
+            serve(ledger, source, output)
+            events = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual([e["event"] for e in events],
+                             ["ready", "tool_result", "tool_result",
+                              "tool_result", "tool_result", "audit"])
+            self.assertEqual([e["response"]["status"] for e in events[1:-1]],
+                             ["EXECUTED", "DENIED", "EXECUTED", "DENIED"])
+            self.assertEqual(events[-1]["verdict"], "PASS")
+            self.assertEqual(events[-1]["receipts"], 4)
+            self.assertEqual(events[-1]["effects"][0]["order_id"], "ORD-1001")
+            self.assertEqual(verify_ledger(str(ledger),
+                             events[0]["gate_public_b64"])["verdict"], "PASS")
 
 
 if __name__ == "__main__":
