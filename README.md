@@ -11,8 +11,8 @@
 
 Your agent is going to be talked into something. This is not a gate you
 put around the model's *reasoning* — it is a gate you put around the
-model's *hands*. Every action an agent attempts is checked against a
-default-deny policy and recorded as a signed, hash-chained receipt that
+model's *hands*. Actions routed through the gate are checked against a
+default-deny policy and recorded as signed, hash-chained receipts that
 verifies offline, with no server and no account.
 
 ```
@@ -20,9 +20,9 @@ rnke-gate verify ledger.jsonl
 ```
 
 That command is the product. Anyone you hand the file to — an auditor,
-a customer's security team, a regulator — can check for themselves what
-your agent was authorized to do, what it actually did, and that nobody
-edited the record afterwards.
+a customer's security team, a regulator — can check the recorded decisions,
+declared outcomes and hashes. A receipt cannot establish that every tool was
+routed through the gate or that an external service performed the action.
 
 ## Why this, and not a detection tool
 
@@ -113,6 +113,38 @@ come back as results you can feed to the model rather than exceptions:
 results = gate.dispatch(model_tool_calls, tool_registry)
 ```
 
+The [agent tool-flow evaluation](integration_eval/README.md) replays retrieval,
+hostile proposals, refusals and recovery with fake tools. Its separate control
+shows that a direct call to the registry leaves no receipt. The evaluation
+uses fixed proposals and does not run a language model. Its JSON-lines broker
+can accept an external model's function calls while keeping synthetic tools
+and the signing key in another process. An optional Responses API client is
+provided for a live model experiment when a model endpoint and credential are
+available; the automated tests exercise that protocol with a fake model.
+
+**Integration contract.** Give the agent access to the gated dispatcher only;
+keep the registry, signing key and real-world tools behind a separate trusted
+service boundary. Serialize calls through one gate worker: parallel workers
+on the same ledger are not supported. When resuming a ledger, pass the original
+`gate_identity` and check with a public key obtained through a trusted channel:
+
+```python
+from rnke_gate import Gate, Identity, Policy, verify_ledger
+
+gate = Gate(Policy.load("policy.json"), "ledger.jsonl",
+            gate_identity=Identity.load("gate_key.json"))
+report = verify_ledger("ledger.jsonl", expected_gate_key=gate.gate_identity.public_b64)
+```
+
+Persist the key securely outside the agent's control; never expose its private
+bytes to the model. The gate writes full tool **arguments** into signed intents,
+so a production ledger can contain sensitive data. Protect its storage and use
+synthetic data for demonstrations. Authorization is flushed before a permitted
+tool runs. If the process stops before its outcome can be recorded, the
+verifier rejects the incomplete ledger. On storage failure, stop the gate and
+investigate; a completed external side effect cannot be rolled back by a
+receipt. `guard(..., run=None)` records `AUTHORIZED` without claiming execution.
+
 ## Policy
 
 Declarative JSON. Default DENY is not configurable — a policy with
@@ -135,13 +167,13 @@ Declarative JSON. Default DENY is not configurable — a policy with
 }
 ```
 
-Operators: `eq`, `in`, `prefix`, `not_prefix`, `suffix`, `max_len`,
+Operators: `type` (exact JSON type), `eq`, `in`, `prefix`, `not_prefix`, `suffix`, `max_len`,
 `max_int`, `min_int`, `forbid_substrings`. An unknown operator is a
 **load-time error**, not a silently ignored constraint. A parameter the
 rule does not mention is refused by default (`forbid_extra_params`).
 
-The policy is content-addressed; its hash goes into every verdict, so
-you can always prove which rules were in force at the time.
+The policy is content-addressed; its hash goes into every verdict. An auditor
+needs the actual policy document to check what those rules said.
 
 ## What the receipt proves
 
@@ -180,6 +212,12 @@ Read these before trusting anything here.
 - **The gate protects actions, not secrets.** If the agent process is
   compromised, an attacker calls the tools directly and the gate is
   bypassed. Run the gate where the agent cannot rewrite it.
+- **The verifier checks recorded actions, not coverage of all actions.** Keep
+  capabilities in the trusted service; a direct tool call has no receipt.
+- **Single writer required.** A stale gate detects a changed ledger and
+  stops; it does not provide an interprocess lock for simultaneous workers.
+- **Tool arguments are recorded in plaintext.** Result bytes are hashed, but
+  intent parameters can include personal details or secrets.
 - **Policy quality is your problem.** A generous policy authorizes
   generously. The gate proves the rules were followed; it cannot tell
   you the rules were wise.
