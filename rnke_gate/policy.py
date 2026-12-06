@@ -18,6 +18,7 @@ every verdict, so you can always prove which rules were in force.
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
@@ -66,11 +67,11 @@ class Decision:
 
 def _check_constraint(op: str, spec: Any, value: Any) -> tuple[bool, str]:
     if op == "eq":
-        return (value == spec), f"expected {spec!r}, got {value!r}"
+        return (type(value) is type(spec) and value == spec), f"expected {spec!r}, got {value!r}"
     if op == "in":
         if not isinstance(spec, list):
             return False, "'in' spec is not a list"
-        return (value in spec), f"{value!r} not in allowed set"
+        return any(type(value) is type(item) and value == item for item in spec), f"{value!r} not in allowed set"
     if op in ("prefix", "not_prefix", "suffix"):
         if not isinstance(value, str) or not isinstance(spec, str):
             return False, f"'{op}' needs string value and spec"
@@ -107,14 +108,25 @@ class Policy:
     """A loaded, validated policy. Immutable in use."""
 
     def __init__(self, doc: dict):
-        self.doc = doc
-        self.policy_id = doc.get("policy_id")
-        self.default = doc.get("default", DENY)
-        self.rules = doc.get("rules", [])
-        self.policy_hash = digest(doc)
+        # Keep the evaluated rules bound to the bytes that were hashed. A
+        # caller may reuse and mutate the dictionary passed to from_dict().
+        self._doc = deepcopy(doc)
+        self.policy_id = self._doc.get("policy_id")
+        self.default = self._doc.get("default", DENY)
+        self.policy_hash = digest(self._doc)
         self._by_tool: dict[str, list] = {}
-        for rule in self.rules:
+        for rule in self._doc.get("rules", []):
             self._by_tool.setdefault(rule["tool"], []).append(rule)
+
+    @property
+    def doc(self) -> dict:
+        """A copy of the policy; changing it cannot change live decisions."""
+        return deepcopy(self._doc)
+
+    @property
+    def rules(self) -> list:
+        """A copy of the rules for display and inspection."""
+        return deepcopy(self._doc.get("rules", []))
 
     # -- loading ------------------------------------------------------
 
@@ -188,6 +200,8 @@ class Policy:
         DENY with the problem stated, because an exception escaping a
         gate is an open door."""
         try:
+            if digest(self._doc) != self.policy_hash:
+                return Decision(DENY, ["policy changed after its hash was pinned"])
             return self._evaluate(tool, params)
         except Exception as exc:  # noqa: BLE001 - fail closed, deliberately
             return Decision(DENY, [f"gate error, failing closed: {exc}"])
