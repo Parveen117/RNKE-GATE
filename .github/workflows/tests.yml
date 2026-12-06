@@ -12,7 +12,9 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
-      - run: python -m pytest tests benchmark/tests -q
+      - run: python -m pytest tests benchmark/tests integration_eval -q
+      - name: agent tool-flow evaluation
+        run: python -m integration_eval.run
       - name: demo runs and its ledger verifies
         run: |
           python examples/agent_under_attack.py
