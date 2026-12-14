@@ -1,7 +1,7 @@
 """RNKE Gate — proof-carrying authorization for AI agent actions.
 
 Default-deny policy enforcement plus a hash-chained, signed receipt for
-every action an agent attempts. The receipts verify offline, with no
+every action routed through the gate. The receipts verify offline, with no
 server and no account: ``rnke-gate verify ledger.jsonl``.
 """
 

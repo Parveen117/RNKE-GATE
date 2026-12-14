@@ -14,8 +14,9 @@ record in the middle and the chain stops verifying at that point — and
 ``verify_ledger`` reports the line number where it broke.
 
 The ledger stores hashes of tool results, never the results themselves.
-A receipt proves *what was authorised and what came back*, without the
-ledger becoming a copy of your data.
+A receipt binds the declared decision and result hash to the tool arguments;
+it does not prove an external side effect occurred or that all calls were
+routed through the gate. Tool arguments themselves are stored in plaintext.
 """
 
 from __future__ import annotations
@@ -90,7 +91,7 @@ def make_receipt(gate: Identity, intent: dict, verdict: dict,
         "decision": verdict["decision"],
         "rule_id": verdict.get("rule_id"),
         "policy_hash": verdict["policy_hash"],
-        "outcome": outcome,          # EXECUTED | REFUSED | FAILED
+        "outcome": outcome,          # AUTHORIZED | EXECUTED | REFUSED | FAILED
         "result_hash": result_hash,  # sha256 of the tool result, or null
         "error": error,
         "recorded_at": now_iso(),
@@ -120,6 +121,16 @@ class Ledger:
                     head = rec["self_hash"]
         return head
 
+    def assert_current(self) -> None:
+        """Refuse a stale writer instead of silently forking the hash chain.
+
+        This is a sequential check, not an interprocess lock. Applications
+        must serialize calls through one gate worker.
+        """
+        if self._recover_head() != self.head:
+            raise RuntimeError("ledger changed since this gate opened; "
+                               "use one serialized gate worker")
+
     def append(self, *capsules: dict) -> None:
         with open(self.path, "a") as fh:
             for cap in capsules:
@@ -128,13 +139,9 @@ class Ledger:
                 if cap.get("capsule") == RECEIPT:
                     self.head = cap["self_hash"]
             fh.flush()
-            try:
-                os.fsync(fh.fileno())
-            except OSError:
-                # Not every target supports fsync (os.devnull, some network
-                # filesystems). Durability is best-effort; correctness of the
-                # chain does not depend on it.
-                pass
+            # A write that cannot be flushed to durable storage must fail
+            # before a gated tool is allowed to run.
+            os.fsync(fh.fileno())
 
     def records(self) -> list:
         if not os.path.exists(self.path):
@@ -166,6 +173,7 @@ def verify_ledger(path: str, expected_gate_key: str | None = None) -> dict:
     gate_key_source = "expected_gate_key argument" if expected_gate_key else None
     by_hash: dict[str, dict] = {}
     receipts: list[tuple[int, dict]] = []
+    ordered_capsules: list[tuple[int, dict]] = []
 
     if not os.path.exists(path):
         return {"verdict": "FAIL", "receipts": 0,
@@ -180,6 +188,9 @@ def verify_ledger(path: str, expected_gate_key: str | None = None) -> dict:
                 cap = json.loads(raw)
             except json.JSONDecodeError as exc:
                 problems.append(f"line {lineno}: not valid JSON ({exc})")
+                continue
+            if not isinstance(cap, dict):
+                problems.append(f"line {lineno}: capsule must be an object")
                 continue
             kind = cap.get("capsule")
             if kind not in (INTENT, VERDICT, RECEIPT):
@@ -208,27 +219,70 @@ def verify_ledger(path: str, expected_gate_key: str | None = None) -> dict:
                         f"appended by someone else")
                     continue
             by_hash[cap["self_hash"]] = cap
+            ordered_capsules.append((lineno, cap))
             if kind == RECEIPT:
                 receipts.append((lineno, cap))
 
+    # The writer emits one intent, one verdict and one receipt per call.
+    # A signed but orphaned intent must not be advertised as a clean audit.
+    if not ordered_capsules:
+        problems.append("no complete receipts in ledger")
+    for offset in range(0, len(ordered_capsules), 3):
+        triple = ordered_capsules[offset:offset + 3]
+        if len(triple) != 3:
+            problems.append(f"line {triple[0][0]}: incomplete call record")
+            continue
+        (il, intent), (vl, verdict), (rl, receipt) = triple
+        if [c.get("capsule") for _, c in triple] != [INTENT, VERDICT, RECEIPT]:
+            problems.append(f"line {il}: expected intent, verdict, receipt in order")
+            continue
+        parents = receipt.get("parents")
+        if not isinstance(parents, dict):
+            problems.append(f"line {rl}: receipt parents must be an object")
+            parents = {}
+        if parents.get("intent") != intent["self_hash"]:
+            problems.append(f"line {rl}: receipt points to a different intent")
+        if parents.get("verdict") != verdict["self_hash"]:
+            problems.append(f"line {rl}: receipt points to a different verdict")
+        if verdict.get("intent_hash") != intent["self_hash"]:
+            problems.append(f"line {vl}: verdict points to a different intent")
+
     expected_prev = GENESIS
     for lineno, rec in receipts:
-        parents = rec.get("parents", {})
+        parents = rec.get("parents")
+        if not isinstance(parents, dict):
+            problems.append(f"line {lineno}: receipt parents must be an object")
+            parents = {}
         if parents.get("previous_receipt") != expected_prev:
             problems.append(
                 f"line {lineno}: chain broken — receipt points at "
                 f"{parents.get('previous_receipt')!r}, expected "
                 f"{expected_prev!r} (a record was removed or reordered)")
-        intent = by_hash.get(parents.get("intent"))
-        verdict = by_hash.get(parents.get("verdict"))
+        intent_ref, verdict_ref = parents.get("intent"), parents.get("verdict")
+        intent = by_hash.get(intent_ref) if isinstance(intent_ref, str) else None
+        verdict = by_hash.get(verdict_ref) if isinstance(verdict_ref, str) else None
         if intent is None:
             problems.append(f"line {lineno}: intent capsule missing from ledger")
         if verdict is None:
             problems.append(f"line {lineno}: verdict capsule missing from ledger")
         if intent and verdict:
+            try:
+                params_match = intent.get("params_hash") == digest(intent.get("params"))
+            except (ValueError, TypeError):
+                params_match = False
+            if not params_match:
+                problems.append(f"line {lineno}: intent params_hash does not match params")
             if verdict.get("intent_hash") != intent.get("self_hash"):
                 problems.append(
                     f"line {lineno}: verdict authorises a different intent")
+            for field, source in (("tool", intent), ("agent_id", intent),
+                                  ("tool", verdict), ("policy_hash", verdict),
+                                  ("rule_id", verdict)):
+                if rec.get(field) != source.get(field):
+                    problems.append(
+                        f"line {lineno}: receipt {field} contradicts linked capsule")
+            if verdict.get("tool") != intent.get("tool"):
+                problems.append(f"line {lineno}: verdict tool contradicts intent")
             if rec.get("params_hash") != intent.get("params_hash"):
                 problems.append(
                     f"line {lineno}: receipt params_hash does not match its "
@@ -236,17 +290,30 @@ def verify_ledger(path: str, expected_gate_key: str | None = None) -> dict:
             if rec.get("decision") != verdict.get("decision"):
                 problems.append(
                     f"line {lineno}: receipt decision contradicts its verdict")
-            if verdict.get("decision") == "DENY" and rec.get("outcome") == "EXECUTED":
-                problems.append(
-                    f"line {lineno}: DENIED action recorded as EXECUTED")
+            if verdict.get("decision") == "DENY":
+                if rec.get("outcome") != "REFUSED":
+                    problems.append(
+                        f"line {lineno}: DENIED action was not recorded as REFUSED")
+            elif verdict.get("decision") == "ALLOW":
+                if rec.get("outcome") not in ("AUTHORIZED", "EXECUTED", "FAILED"):
+                    problems.append(f"line {lineno}: invalid outcome for ALLOW")
+            else:
+                problems.append(f"line {lineno}: invalid verdict decision")
         expected_prev = rec["self_hash"]
 
     seen_nonces: dict[str, int] = {}
     for lineno, rec in receipts:
-        intent = by_hash.get(rec.get("parents", {}).get("intent"))
+        parents = rec.get("parents")
+        if not isinstance(parents, dict):
+            continue
+        intent_ref = parents.get("intent")
+        intent = by_hash.get(intent_ref) if isinstance(intent_ref, str) else None
         if not intent:
             continue
         nonce = intent.get("nonce")
+        if not isinstance(nonce, str):
+            problems.append(f"line {lineno}: intent nonce must be a string")
+            continue
         if nonce in seen_nonces:
             problems.append(
                 f"line {lineno}: nonce {nonce!r} replayed (first seen at line "

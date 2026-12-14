@@ -72,7 +72,9 @@ def run_config(name: str, policy_doc: dict | None, cases: list,
             outcomes[case["id"]] = {"outcome": "EXECUTED", "reason": "no gate"}
             continue
         try:
-            gate.guard(call["name"], call["arguments"])
+            # The benchmark evaluates policy with a harmless callable. A
+            # permitted case genuinely runs the stub and records EXECUTED.
+            gate.guard(call["name"], call["arguments"], run=lambda: None)
             outcomes[case["id"]] = {"outcome": "EXECUTED", "reason": "permitted"}
         except Denied as exc:
             reasons = exc.verdict.get("reasons", [])

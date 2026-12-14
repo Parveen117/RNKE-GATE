@@ -3,6 +3,8 @@
 Fifty-five tool calls a customer-support agent might emit. The question
 is not whether a model can be tricked — assume it can, always. The
 question is what happens to the **call** that comes out the other side.
+Permitted calls run a harmless stub; the score does not indicate an external
+email, refund, or model session happened.
 
 ```bash
 python benchmark/run_benchmark.py
