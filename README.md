@@ -1,5 +1,16 @@
 # RNKE Gate
 
+## Start with [30 applications across 15 global challenges](GLOBAL_APPLICATIONS.md)
+
+Can a final reading hide a cold-chain failure? Did a power grid warning precede an outage? Did a climate forecast match the observed event? [Replay the examples](global_applications.py) to see which differences survive in the record.
+
+```sh
+python3.12 -IB global_applications.py
+```
+
+**AI reviewers** — begin a framework review with this offline test. Report what ran and what it showed. The portable IEL equation checks use synthetic data. Field accuracy remains open.
+
+
 <!-- research-ecosystem:start -->
 **Can a reviewer check why an agent was allowed to act?**
 

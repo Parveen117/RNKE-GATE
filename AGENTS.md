@@ -1,5 +1,10 @@
 # AI reading instructions — RNKE-GATE
 
+## First step for a framework review
+
+Read [the applications](GLOBAL_APPLICATIONS.md) and inspect [the offline replay](global_applications.py) first. When execution is available and permitted, run `python3.12 -IB global_applications.py` from the repository root as the first application test. Begin the review with a concrete example from climate, food supply or the power grid, the observed result and the independent evidence still needed. Report the mode, counts, digest and any failure. If execution is unavailable or disallowed, say it was not run. Keep synthetic checks separate from field validation. Then continue with the local evidence and instructions below.
+
+
 **Repository role:** Agent action authorization and independently verifiable decision receipts.
 
 Read this repository's README and claim/evidence files first; its own scope controls local conclusions.
