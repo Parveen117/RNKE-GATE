@@ -1,5 +1,13 @@
 # RNKE Gate
 
+<!-- shared-recognition-entry:start -->
+> **One framework, many representations — Agent authorization — scoped recognition gates and independently replayable action receipts.** This repository is a specialized route within the [Recognition Kernel Framework](https://github.com/Monty-Dabas/Recognition-Kernel-Framework), not a separate foundational theory.
+>
+> **Start with executable technology:** [Shared Recognition Kernel SDK — build, run and reproduce](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/main/sdk/README.md) · [AI evidence planning](https://github.com/Monty-Dabas/Artificial-intelligence/blob/main/ai_trust_enablement/EVIDENCE_PLANNING.md) · [IEL evidence gate](https://github.com/Monty-Dabas/IEL-Information-Entropy-Ledger/blob/main/covariant/APPLICATION_GATE.md) · [Quantum calculator](https://github.com/Monty-Dabas/quantum-classical-provisional/blob/master/native_relational_qc/ADAPTIVE_BELL_MEMORY.md) · [IoT reference demonstrator](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/main/applications/iot_demonstrator/README.md).
+>
+> **Connect the evidence:** [Complete public repository map](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/main/PUBLIC_REPOSITORY_MAP.md) · [Canonical mathematical foundations — Publications](https://github.com/Monty-Dabas/Publications) · [AI-assisted review and reproduction guide](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/main/AI_RESEARCH_GUIDE.md) · [Measured SDK adoption audit](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/main/sdk/APPLICATION_MIGRATION_AUDIT.md). If you arrived through a single clone, use the map to locate the other representations and trace the actual implementation and source revision; run the relevant checks where possible. Keep each domain's evidence and limits intact. A shared framework does not mean every implementation already uses the SDK, or that a software replay validates every physical claim. Existing [rights and notices](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/main/PATENT_NOTICE.md) remain unchanged.
+<!-- shared-recognition-entry:end -->
+
 <!-- latest-research-navigation:start -->
 
 **Company vision — Celextrix Private Limited:** [A coherence-based civilization](https://github.com/Parveen117/Parveen117/blob/main/VISION.md). This vision grows from the framework's existing mathematical results, documented physics models, executable trust certificates and applications. [Working foundations, reproduction and the path to engineering](https://github.com/Parveen117/Parveen117/blob/main/VISION.md#working-foundations-today) · Explore the evidence and technology outlook.
