@@ -271,3 +271,18 @@ recognition-gated authorization and proof-carrying validation mechanisms.
 The patent licence granted under Apache-2.0 Section 3 remains effective within
 its stated scope and conditions; this notice does not revoke or narrow it.
 Patent rights outside existing grants are reserved. See [PATENT_NOTICE.md](PATENT_NOTICE.md).
+
+
+## Sovereign Curvature Safety (SCS-10) — shared SDK review candidate
+
+The [pinned shared reference SDK](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/tree/a02ce2868fe0b319c833569649f3e106fe3b68c7) includes a mathematical code-to-model refinement proof for a fictional-unit local journal: exact scoped local authorization, reserve/conservation and at-most-once settlement are invariant against arbitrary quantum-generated public byte inputs, assuming complete mediation and an independently protected non-rollbackable root. No public cryptographic hardness assumption is used. This is not a claim that all cryptography is unbreakable, or that this repository's existing protocols, physical devices, wallets or deployed systems have been migrated or certified. No production state changes are made.
+
+[Proof and assumptions](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/a02ce2868fe0b319c833569649f3e106fe3b68c7/sdk/SOVEREIGN_SAFETY.md) · [Local author replay evidence and adverse controls](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/blob/a02ce2868fe0b319c833569649f3e106fe3b68c7/sdk/SOVEREIGN_SAFETY_VERIFICATION.json) · [Central SDK PR #82](https://github.com/Monty-Dabas/Recognition-Kernel-Framework/pull/82).
+
+Review with Python 3.12. Check out the central SDK at `a02ce2868fe0b319c833569649f3e106fe3b68c7` in a separate directory, then from this repository's root run:
+
+```sh
+PYTHONPATH=/absolute/path/to/central-sdk python3.12 -B scs_sdk_check.py
+```
+
+This entry point replays the same pinned central module, not a replacement or proof of this domain's existing runtime. Third-party evaluation remains independent. Existing cryptography, deployed balances, notices and permission boundaries remain unchanged.
